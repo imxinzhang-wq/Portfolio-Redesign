@@ -36,7 +36,6 @@ function bindPlayback(reel, signal) {
 
   const strip = reel.querySelector(".phones");
 
-  let inView = true;
   const settings = { tilt: 10, fade: 0.62 };
   const clamp = (x) => Math.max(0, Math.min(1, x)),
     ease = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x));
@@ -45,39 +44,62 @@ function bindPlayback(reel, signal) {
   const buttons = [...reel.querySelectorAll(".select-phone")];
   const screens = [...reel.querySelectorAll("[data-demo]")];
   const decks = screens.map((host) => host.tracks);
-  // Prime each demo once. Switching focus only pauses/resumes its timeline.
+  // A visible phone is not necessarily focused. Start on the real first frame.
   const poster = [6500, 0, 5500];
   decks.forEach((tracks, k) =>
     tracks.forEach((track) => {
       track.pause();
-      track.currentTime = reduce ? poster[k] : 950;
+      track.currentTime = reduce ? poster[k] : 0;
     }),
   );
-  let progress = 0,
-    active = -2,
-    paused = reduce;
-  function focus(i) {
-    const previous = active;
-    const replay = i >= 0 && active === i;
-    active = i;
-    buttons.forEach((button, k) =>
-      button.setAttribute("aria-pressed", String(k === i)),
-    );
-    if (replay)
-      decks[i].forEach((track) => {
-        track.currentTime = 950;
-      });
-    sync();
-    if (previous !== i) screens[previous]?.settle?.();
+
+  let progress = 0;
+  let active = -1;
+  let pending = -1;
+  let lastPlayed = -1;
+  let startFrame;
+  let paused = reduce;
+  let clickTop = null;
+  let switchTimer;
+
+  function setFocus(index) {
+    const next = document.hidden || paused || clickTop !== null ? -1 : index;
+    if (pending === next) return;
+    cancelAnimationFrame(startFrame);
+    pending = next;
+    if (active !== -1) {
+      decks[active].forEach((track) => track.pause());
+      screens[active].settle?.();
+      buttons[active].setAttribute("aria-pressed", "false");
+      active = -1;
+    }
+    if (next < 0) return;
+
+    // Play on the first focused frame. Cancel if focus moves before it is drawn.
+    startFrame = requestAnimationFrame(() => {
+      if (
+        signal.aborted ||
+        pending !== next ||
+        document.hidden ||
+        clickTop !== null
+      )
+        return;
+      active = next;
+      buttons[next].setAttribute("aria-pressed", "true");
+      // Brief reversals resume. A genuine change of scene starts at zero.
+      if (lastPlayed >= 0 && lastPlayed !== next) {
+        decks[lastPlayed].forEach((track) => {
+          track.currentTime = 0;
+        });
+      }
+      lastPlayed = next;
+      decks[next].forEach((track) => track.play());
+    });
   }
-  function sync() {
-    decks.forEach((tracks, k) =>
-      tracks.forEach((a) => {
-        if (inView && !document.hidden && k === active && !paused) a.play();
-        else a.pause();
-      }),
-    );
-  }
+  signal.addEventListener("abort", () => cancelAnimationFrame(startFrame), {
+    once: true,
+  });
+
   // The opening follows the scroll position directly, as in the original gallery.
   // Only explicit clicks need to animate between two discrete positions.
   let lastPose;
@@ -95,16 +117,14 @@ function bindPlayback(reel, signal) {
         );
     progress = Math.max(position - slack, Math.min(progress, position + slack));
     const spread = ease(position / stops[0]);
-    const index = stops.findIndex(
-      (start, i) => progress >= start && progress < stops[i + 1],
-    );
-    if (active !== index) focus(index);
     const weights = devices.map(
       (_, i) =>
         ease((progress - stops[i] + 0.032) / 0.064) *
         (1 - ease((progress - stops[i + 1] + 0.032) / 0.064)),
     );
 
+    // A weight of one means scale and tint have both reached their final values.
+    setFocus(spread === 1 ? weights.indexOf(1) : -1);
     const pose = [spread, ...weights];
     if (lastPose && lastPose.every((value, i) => value === pose[i])) return;
     lastPose = pose;
@@ -139,11 +159,11 @@ function bindPlayback(reel, signal) {
       el.style.zIndex = i === 1 ? "3" : "1";
     });
   }
-  // Use the centre of the visible screen, with a small dead zone at the midpoint.
+  // Require horizontal snap and enough vertical visibility to read the UI.
   function mobileView() {
     const boxes = devices.map((d) => d.getBoundingClientRect());
     const distance = boxes.map((b) =>
-      Math.abs(b.left + b.width / 2 - innerWidth / 2),
+      Math.abs(b.left + b.width / 2 - document.documentElement.clientWidth / 2),
     );
     // Interpolate by actual swipe distance instead of snapping opacity halfway.
     const step = Math.max(1, Math.abs(boxes[1].left - boxes[0].left));
@@ -151,21 +171,21 @@ function bindPlayback(reel, signal) {
       const weight = ease(1 - distance[i] / step);
       device.style.setProperty("--swipe-opacity", String(0.65 + 0.35 * weight));
     });
-    let next = distance.indexOf(Math.min(...distance));
-    if (active >= 0 && distance[active] < distance[next] + 18) next = active;
+    const next = distance.indexOf(Math.min(...distance));
     const box = boxes[next];
     const visible = Math.min(innerHeight, box.bottom) - Math.max(0, box.top);
-    const wasVisible = inView;
-    inView = visible > Math.min(innerHeight, box.height) * 0.35;
-    if (next !== active) focus(next);
-    else if (wasVisible !== inView) sync();
+    const centered = distance[next] <= 2;
+    const readable = visible >= Math.min(innerHeight, box.height) * 0.8;
+    setFocus(centered && readable ? next : -1);
   }
-  let clickTop = null;
-  let switchTimer;
   function stopSwitch() {
     clickTop = null;
     clearTimeout(switchTimer);
     reel.classList.remove("switching");
+  }
+  function finishSwitch() {
+    stopSwitch();
+    scrollView();
   }
   signal.addEventListener("abort", stopSwitch, { once: true });
   buttons.forEach((button, i) =>
@@ -176,15 +196,15 @@ function bindPlayback(reel, signal) {
         if (mobile.matches) {
           const behavior = reduce ? "instant" : "smooth";
 
-          const next = i === active && !reduce ? (i + 1) % devices.length : i;
-          if (next === active) focus(i);
+          const next = i === pending && !reduce ? (i + 1) % devices.length : i;
+          setFocus(-1);
           strip.scrollTo({
             left:
               devices[next].offsetLeft +
               (devices[next].offsetWidth - strip.clientWidth) / 2,
             behavior,
           });
-
+          if (next === i) mobileView();
           return;
         }
         // Leave a full viewport for reading after a click.
@@ -192,13 +212,18 @@ function bindPlayback(reel, signal) {
         const distance =
           reel.offsetHeight - reel.querySelector(".pin").offsetHeight;
         // Keep the native scroll position in sync without playing intermediate scenes.
+        const replay = active === i;
+        setFocus(-1);
+        if (replay)
+          decks[i].forEach((track) => {
+            track.currentTime = 0;
+          });
         clickTop =
           window.scrollY + reel.getBoundingClientRect().top + distance * target;
         reel.classList.add("switching");
         clearTimeout(switchTimer);
-        switchTimer = setTimeout(stopSwitch, 500);
+        switchTimer = setTimeout(finishSwitch, reduce ? 0 : 500);
         window.scrollTo({ top: clickTop, behavior: "instant" });
-        if (active === i) focus(i);
         paint(target, true);
       },
       { signal },
@@ -208,13 +233,10 @@ function bindPlayback(reel, signal) {
     if (clickTop !== null && Math.abs(window.scrollY - clickTop) > 1)
       stopSwitch();
     if (mobile.matches) {
+      if (clickTop !== null) stopSwitch();
       lastPose = null;
       mobileView();
       return;
-    }
-    if (!inView) {
-      inView = true;
-      sync();
     }
     const distance =
       reel.offsetHeight - reel.querySelector(".pin").offsetHeight;
@@ -229,7 +251,7 @@ function bindPlayback(reel, signal) {
   );
   window.addEventListener("scroll", scrollView, { passive: true, signal });
   window.addEventListener("resize", scrollView, { signal });
-  document.addEventListener("visibilitychange", sync, { signal });
+  document.addEventListener("visibilitychange", scrollView, { signal });
   scrollView();
 
   const observer = new ResizeObserver(scrollView);
