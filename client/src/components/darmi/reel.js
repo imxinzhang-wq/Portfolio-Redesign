@@ -40,27 +40,33 @@ function bindPlayback(reel, signal) {
   const settings = { tilt: 10, fade: 0.62 };
   const clamp = (x) => Math.max(0, Math.min(1, x)),
     ease = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x));
-  const stops = [0.2, 0.435, 0.665, 0.915];
+  // Fractions of the 500svh desktop scroll range.
+  const stops = [0.1, 0.38, 0.66, 0.94];
   const buttons = [...reel.querySelectorAll(".select-phone")];
   const decks = [...reel.querySelectorAll("[data-demo]")].map(
     (host) => host.tracks,
   );
+  // Prime each demo once. Switching focus only pauses/resumes its timeline.
   const poster = [6500, 0, 5500];
+  decks.forEach((tracks, k) =>
+    tracks.forEach((track) => {
+      track.pause();
+      track.currentTime = reduce ? poster[k] : 950;
+    }),
+  );
   let progress = 0,
     active = -2,
     paused = reduce;
   function focus(i) {
+    const replay = i >= 0 && active === i;
     active = i;
-    devices.forEach((device, k) => device.classList.toggle("current", i === k));
     buttons.forEach((button, k) =>
       button.setAttribute("aria-pressed", String(k === i)),
     );
-    decks.forEach((tracks, k) => {
-      tracks.forEach((a) => {
-        a.pause();
-        a.currentTime = k === i && !paused ? 950 : poster[k];
+    if (replay)
+      decks[i].forEach((track) => {
+        track.currentTime = 950;
       });
-    });
     sync();
   }
   function sync() {
@@ -71,17 +77,28 @@ function bindPlayback(reel, signal) {
       }),
     );
   }
-  function paint(p) {
-    progress = clamp(p);
-    const spread = ease(progress / 0.205);
+  function paint(p, direct = false) {
+    const position = clamp(p);
+    // A short reversal near a boundary shouldn't swap the active phone twice.
+    // Taper the slack to zero outside the two handoffs. Never trap page scroll.
+    const slack = direct
+      ? 0
+      : 0.012 *
+        Math.max(
+          ...stops
+            .slice(1, -1)
+            .map((stop) => ease(1 - Math.abs(position - stop) / 0.11)),
+        );
+    progress = Math.max(position - slack, Math.min(progress, position + slack));
+    const spread = ease(position / stops[0]);
     const index = stops.findIndex(
       (start, i) => progress >= start && progress < stops[i + 1],
     );
     if (active !== index) focus(index);
     const weights = devices.map(
       (_, i) =>
-        ease((progress - stops[i] + 0.036) / 0.072) *
-        (1 - ease((progress - stops[i + 1] + 0.036) / 0.072)),
+        ease((progress - stops[i] + 0.032) / 0.064) *
+        (1 - ease((progress - stops[i + 1] + 0.032) / 0.064)),
     );
 
     devices.forEach((el, i) => {
@@ -117,6 +134,12 @@ function bindPlayback(reel, signal) {
     const distance = boxes.map((b) =>
       Math.abs(b.left + b.width / 2 - innerWidth / 2),
     );
+    // Interpolate by actual swipe distance instead of snapping opacity halfway.
+    const step = Math.max(1, Math.abs(boxes[1].left - boxes[0].left));
+    devices.forEach((device, i) => {
+      const weight = ease(1 - distance[i] / step);
+      device.style.setProperty("--swipe-opacity", String(0.65 + 0.35 * weight));
+    });
     let next = distance.indexOf(Math.min(...distance));
     if (active >= 0 && distance[active] < distance[next] + 18) next = active;
     const box = boxes[next];
@@ -149,13 +172,14 @@ function bindPlayback(reel, signal) {
 
           return;
         }
-        const target = (stops[i] + stops[i + 1]) / 2;
+        // Leave a full viewport for reading after a click.
+        const target = stops[i] + 0.06;
         const distance =
           reel.offsetHeight - reel.querySelector(".pin").offsetHeight;
         // Keep the native scroll position in sync without playing intermediate scenes.
         reel.classList.add("switching");
         clearTimeout(switchTimer);
-        switchTimer = setTimeout(() => reel.classList.remove("switching"), 360);
+        switchTimer = setTimeout(() => reel.classList.remove("switching"), 500);
         window.scrollTo({
           top:
             window.scrollY +
@@ -164,7 +188,7 @@ function bindPlayback(reel, signal) {
           behavior: "instant",
         });
         if (active === i) focus(i);
-        paint(target);
+        paint(target, true);
       },
       { signal },
     ),

@@ -8,7 +8,8 @@
   margin-inline: calc(50% - 50vw);
   background: hsl(40 43% 93%);
   color: #27241f;
-  height: 365svh;
+  /* 100svh pinned viewport + 50svh opening + 3 × 140svh scenes + 30svh exit. */
+  height: 600svh;
   --fg: #251d16;
   --muted: #8a8178;
   font:
@@ -47,11 +48,16 @@
   outline: 3px solid #9b4b30;
   outline-offset: -5px;
 }
-@media (prefers-reduced-motion: no-preference) {
+@media (min-width: 761px) and (prefers-reduced-motion: no-preference) {
+  #darmi-reel .device {
+    transition:
+      transform 160ms cubic-bezier(0.2, 0.7, 0.3, 1),
+      opacity 180ms ease-out;
+  }
   #darmi-reel.switching .device {
     transition:
-      transform 0.34s cubic-bezier(0.2, 0.72, 0.23, 1),
-      opacity 0.24s;
+      transform 0.48s cubic-bezier(0.2, 0.72, 0.23, 1),
+      opacity 0.36s;
   }
 }
 #darmi-reel .phones {
@@ -113,7 +119,7 @@
     padding: 7px;
     border-radius: 38px;
     transform: none !important;
-    opacity: 1 !important;
+    opacity: var(--swipe-opacity, 1) !important;
     z-index: auto !important;
     will-change: auto;
   }
@@ -138,12 +144,6 @@
   #darmi-reel.swipe .device {
     scroll-snap-align: center;
     scroll-snap-stop: always;
-  }
-  #darmi-reel.swipe .device:not(.current) {
-    opacity: 0.65 !important;
-  }
-  #darmi-reel.swipe .device {
-    transition: opacity 0.2s;
   }
 }
 
