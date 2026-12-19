@@ -387,7 +387,7 @@ export function createScenes(reel, signal) {
     ]);
     track(".dm-result", "opacity", [
       [0, 0],
-      [7790, 0],
+      [7890, 0],
       [7990, 1],
       [10700, 1],
       [11000, 0],
@@ -404,6 +404,22 @@ export function createScenes(reel, signal) {
     const scene = host.lastElementChild;
     const tracks = animate(scene, duration, touches, timeline);
     host.tracks = tracks;
+    // Only settle an interrupted page change. Other frames resume exactly in place.
+    if (name === "insights") {
+      host.settle = () => {
+        const clock = tracks[0].currentTime;
+        if (clock == null) return;
+        const ms = clock % duration;
+        for (const [from, to] of [
+          [4720, 5160],
+          [11900, 12300],
+        ]) {
+          if (ms <= from || ms >= to) continue;
+          const end = ms - from < (to - from) * 0.2 ? from : to;
+          for (const track of tracks) track.currentTime = clock - ms + end;
+        }
+      };
+    }
     const picks = scene.querySelector(".dm-picks");
     const stages = Array.from(picks?.children || []);
     function size() {
@@ -651,8 +667,23 @@ export function createScenes(reel, signal) {
     change(".dm-rank .dm-range-30", "color", white, ink);
     change(".dm-rank .dm-range-14", "backgroundColor", paper, brand);
     change(".dm-rank .dm-range-14", "color", ink, white);
-    change(".dm-stat-label:first-child", "opacity", 1, 0);
-    change(".dm-next", "opacity", 0, 1);
+    // Alternate labels occupy the same line. Fade out before the next one enters.
+    track(".dm-stat-label:first-child", "opacity", [
+      [0, 1],
+      [2210, 1],
+      [2380, 0],
+      [7450, 0],
+      [7600, 1],
+      [duration, 1],
+    ]);
+    track(".dm-next", "opacity", [
+      [0, 0],
+      [2380, 0],
+      [2560, 1],
+      [7300, 1],
+      [7450, 0],
+      [duration, 0],
+    ]);
     ranking[30].forEach(([, count], i) => {
       change(
         ".dm-row-" + i + " i",
@@ -676,21 +707,14 @@ export function createScenes(reel, signal) {
       [12300, paper],
       [duration, paper],
     ]);
-    track(".dm-detail", "opacity", [
-      [0, 0],
-      [4720, 0],
-      [5080, 1],
-      [11900, 1],
-      [12300, 0],
-      [duration, 0],
-    ]);
+    // Slide an opaque page over the list. A paused frame must not blend the two.
     track(".dm-detail", "transform", [
-      [0, "translateX(28px)"],
-      [4720, "translateX(28px)", slide],
+      [0, "translateX(101%)"],
+      [4720, "translateX(101%)", slide],
       [5160, "translateX(0)"],
-      [11900, "translateX(0)"],
-      [12300, "translateX(28px)"],
-      [duration, "translateX(28px)"],
+      [11900, "translateX(0)", slide],
+      [12300, "translateX(101%)"],
+      [duration, "translateX(101%)"],
     ]);
     episodes.forEach((day, i) => {
       if (!day.length) return;
@@ -704,7 +728,7 @@ export function createScenes(reel, signal) {
     });
     track(".dm-guide, .dm-point", "opacity", [
       [0, 0],
-      [8280, 0],
+      [8300, 0],
       [8520, 1],
       [duration, 1],
     ]);
@@ -743,18 +767,20 @@ export function createScenes(reel, signal) {
     }
     switchPeriod(".dm-period-90", "color", "#d98a68", "#94867b");
     switchPeriod(".dm-period-7", "color", "#94867b", "#d98a68");
-    switchPeriod(
-      ".dm-period-90 svg, .dm-share-count span:first-child",
-      "opacity",
-      1,
-      0,
-    );
-    switchPeriod(
-      ".dm-period-7 svg, .dm-share-count span:last-child",
-      "opacity",
-      0,
-      1,
-    );
+    switchPeriod(".dm-period-90 svg", "opacity", 1, 0);
+    switchPeriod(".dm-period-7 svg", "opacity", 0, 1);
+    track(".dm-share-count span:first-child", "opacity", [
+      [0, 1],
+      [4530, 1],
+      [4640, 0],
+      [duration, 0],
+    ]);
+    track(".dm-share-count span:last-child", "opacity", [
+      [0, 0],
+      [4640, 0],
+      [4750, 1],
+      [duration, 1],
+    ]);
     track(".dm-copy", "backgroundColor", [
       [0, "transparent"],
       [6970, "transparent"],

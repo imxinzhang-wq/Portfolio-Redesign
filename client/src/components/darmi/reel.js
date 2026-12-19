@@ -43,9 +43,8 @@ function bindPlayback(reel, signal) {
   // Fractions of the 500svh desktop scroll range.
   const stops = [0.1, 0.38, 0.66, 0.94];
   const buttons = [...reel.querySelectorAll(".select-phone")];
-  const decks = [...reel.querySelectorAll("[data-demo]")].map(
-    (host) => host.tracks,
-  );
+  const screens = [...reel.querySelectorAll("[data-demo]")];
+  const decks = screens.map((host) => host.tracks);
   // Prime each demo once. Switching focus only pauses/resumes its timeline.
   const poster = [6500, 0, 5500];
   decks.forEach((tracks, k) =>
@@ -58,6 +57,7 @@ function bindPlayback(reel, signal) {
     active = -2,
     paused = reduce;
   function focus(i) {
+    const previous = active;
     const replay = i >= 0 && active === i;
     active = i;
     buttons.forEach((button, k) =>
@@ -68,6 +68,7 @@ function bindPlayback(reel, signal) {
         track.currentTime = 950;
       });
     sync();
+    if (previous !== i) screens[previous]?.settle?.();
   }
   function sync() {
     decks.forEach((tracks, k) =>
@@ -77,6 +78,9 @@ function bindPlayback(reel, signal) {
       }),
     );
   }
+  // The opening follows the scroll position directly, as in the original gallery.
+  // Only explicit clicks need to animate between two discrete positions.
+  let lastPose;
   function paint(p, direct = false) {
     const position = clamp(p);
     // A short reversal near a boundary shouldn't swap the active phone twice.
@@ -101,10 +105,13 @@ function bindPlayback(reel, signal) {
         (1 - ease((progress - stops[i + 1] + 0.032) / 0.064)),
     );
 
+    const pose = [spread, ...weights];
+    if (lastPose && lastPose.every((value, i) => value === pose[i])) return;
+    lastPose = pose;
+    const amount = weights.reduce((a, b) => a + b, 0);
     devices.forEach((el, i) => {
       const s = i - 1,
-        w = weights[i],
-        amount = weights.reduce((a, b) => a + b, 0);
+        w = weights[i];
       const stack = 1 - spread,
         pos = s * (stack * 47 + spread * 109);
 
@@ -124,8 +131,12 @@ function bindPlayback(reel, signal) {
         "deg) scale(" +
         scale +
         ")";
-      el.style.opacity = 1 - (amount - w) * (1 - settings.fade);
-      el.style.zIndex = i === active ? "5" : i === 1 ? "3" : "1";
+      buttons[i].style.setProperty(
+        "--tint",
+        String((amount - w) * (1 - settings.fade)),
+      );
+      // Keep the centre phone in front until the cards have separated.
+      el.style.zIndex = i === 1 ? "3" : "1";
     });
   }
   // Use the centre of the visible screen, with a small dead zone at the midpoint.
@@ -149,10 +160,14 @@ function bindPlayback(reel, signal) {
     if (next !== active) focus(next);
     else if (wasVisible !== inView) sync();
   }
+  let clickTop = null;
   let switchTimer;
-  signal.addEventListener("abort", () => clearTimeout(switchTimer), {
-    once: true,
-  });
+  function stopSwitch() {
+    clickTop = null;
+    clearTimeout(switchTimer);
+    reel.classList.remove("switching");
+  }
+  signal.addEventListener("abort", stopSwitch, { once: true });
   buttons.forEach((button, i) =>
     button.addEventListener(
       "click",
@@ -177,16 +192,12 @@ function bindPlayback(reel, signal) {
         const distance =
           reel.offsetHeight - reel.querySelector(".pin").offsetHeight;
         // Keep the native scroll position in sync without playing intermediate scenes.
+        clickTop =
+          window.scrollY + reel.getBoundingClientRect().top + distance * target;
         reel.classList.add("switching");
         clearTimeout(switchTimer);
-        switchTimer = setTimeout(() => reel.classList.remove("switching"), 500);
-        window.scrollTo({
-          top:
-            window.scrollY +
-            reel.getBoundingClientRect().top +
-            distance * target,
-          behavior: "instant",
-        });
+        switchTimer = setTimeout(stopSwitch, 500);
+        window.scrollTo({ top: clickTop, behavior: "instant" });
         if (active === i) focus(i);
         paint(target, true);
       },
@@ -194,7 +205,10 @@ function bindPlayback(reel, signal) {
     ),
   );
   function scrollView() {
+    if (clickTop !== null && Math.abs(window.scrollY - clickTop) > 1)
+      stopSwitch();
     if (mobile.matches) {
+      lastPose = null;
       mobileView();
       return;
     }
