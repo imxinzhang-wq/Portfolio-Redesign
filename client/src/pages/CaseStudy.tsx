@@ -219,6 +219,10 @@ const PROJECTS_DATA: Record<string, any> = {
           {
             title: "Download Darmi on the App Store",
             url: "https://apps.apple.com/us/app/darmi-food-symptoms-tracker/id6759197247"
+          },
+          {
+            title: "Visit the Darmi website",
+            url: "https://darmi.app/"
           }
         ]
       }
