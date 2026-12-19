@@ -1,7 +1,8 @@
 import { motion } from "framer-motion";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { Link, useRoute } from "wouter";
-import { useEffect, useState } from "react";
+import "@/components/darmi/reel";
+import { createElement, useEffect, useState } from "react";
 
 import CustomCursor from "@/components/CustomCursor";
 import CaseMedia from "@/components/CaseMedia";
@@ -35,9 +36,6 @@ import darmiCompetitors from "@assets/darmi-competitors.png";
 import darmiPrd from "@assets/darmi-prd.jpg";
 import darmiPrototype from "@assets/darmi-prototype.jpg";
 import darmiUi from "@assets/darmi-ui.png";
-import darmiHome from "@assets/darmi-home.png";
-import darmiAdd from "@assets/darmi-add.png";
-import darmiInsights from "@assets/darmi-insights.png";
 import taggingDirection1 from "@assets/tagging-direction-1.mp4";
 import taggingDirection2 from "@assets/tagging-direction-2.mp4";
 import taggingSolution1 from "@assets/tagging-solution-1.mp4";
@@ -195,8 +193,7 @@ const PROJECTS_DATA: Record<string, any> = {
         ]
       },
       {
-        type: "gallery",
-        images: [darmiHome, darmiAdd, darmiInsights]
+        type: "darmi-reel"
       },
       {
         type: "metrics",
@@ -503,7 +500,7 @@ export default function CaseStudy() {
   }
 
   return (
-    <div className="bg-background min-h-screen relative overflow-hidden text-foreground selection:bg-accent selection:text-accent-foreground font-sans cursor-none">
+    <div className={`bg-background min-h-screen relative ${projectId === "2" ? "overflow-clip" : "overflow-hidden"} text-foreground selection:bg-accent selection:text-accent-foreground font-sans cursor-none`}>
       <CustomCursor />
       <main className="relative z-10 pb-12">
         {/* Navigation */}
@@ -584,7 +581,9 @@ export default function CaseStudy() {
 
         {/* Content Sections */}
         <section className="px-6 md:px-12 max-w-5xl mx-auto space-y-32">
-          {project.content.map((section: any, idx: number) => (
+          {project.content.map((section: any, idx: number) => section.type === "darmi-reel" ? (
+            createElement("darmi-reel", { key: idx })
+          ) : (
             <motion.div
               key={idx}
               initial={{ opacity: 0 }}

@@ -1,0 +1,200 @@
+import styles from "./reel.css?raw";
+import { createScenes } from "./scenes.js";
+
+// Scope the phone UI and its animation clocks to the lifetime of this case study.
+class DarmiReel extends HTMLElement {
+  connectedCallback() {
+    const root = this.shadowRoot || this.attachShadow({ mode: "open" });
+    this.controller = new AbortController();
+    const { signal } = this.controller;
+    root.innerHTML = `<style>${styles}</style><div id="darmi-reel" class="swipe" lang="en">
+  <div class="pin">
+    <div class="frame">
+      <div class="phones">
+        <div class="device"><div data-demo="meal"></div><button type="button" class="select-phone" aria-label="Play meal logging"></button></div>
+        <div class="device"><div data-demo="insights"></div><button type="button" class="select-phone" aria-label="Play insights"></button></div>
+        <div class="device"><div data-demo="share"></div><button type="button" class="select-phone" aria-label="Play AI sharing"></button></div>
+      </div>
+    </div>
+  </div>
+</div>`;
+    const reel = root.getElementById("darmi-reel");
+    createScenes(reel, signal);
+    bindPlayback(reel, signal);
+  }
+  disconnectedCallback() {
+    this.controller.abort();
+  }
+}
+if (!customElements.get("darmi-reel"))
+  customElements.define("darmi-reel", DarmiReel);
+
+function bindPlayback(reel, signal) {
+  const devices = [...reel.querySelectorAll(".device")];
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const mobile = matchMedia("(max-width:760px)");
+
+  const strip = reel.querySelector(".phones");
+
+  let inView = true;
+  const settings = { tilt: 10, fade: 0.62 };
+  const clamp = (x) => Math.max(0, Math.min(1, x)),
+    ease = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x));
+  const stops = [0.2, 0.435, 0.665, 0.915];
+  const buttons = [...reel.querySelectorAll(".select-phone")];
+  const decks = [...reel.querySelectorAll("[data-demo]")].map(
+    (host) => host.tracks,
+  );
+  const poster = [6500, 0, 5500];
+  let progress = 0,
+    active = -2,
+    paused = reduce;
+  function focus(i) {
+    active = i;
+    devices.forEach((device, k) => device.classList.toggle("current", i === k));
+    buttons.forEach((button, k) =>
+      button.setAttribute("aria-pressed", String(k === i)),
+    );
+    decks.forEach((tracks, k) => {
+      tracks.forEach((a) => {
+        a.pause();
+        a.currentTime = k === i && !paused ? 950 : poster[k];
+      });
+    });
+    sync();
+  }
+  function sync() {
+    decks.forEach((tracks, k) =>
+      tracks.forEach((a) => {
+        if (inView && !document.hidden && k === active && !paused) a.play();
+        else a.pause();
+      }),
+    );
+  }
+  function paint(p) {
+    progress = clamp(p);
+    const spread = ease(progress / 0.205);
+    const index = stops.findIndex(
+      (start, i) => progress >= start && progress < stops[i + 1],
+    );
+    if (active !== index) focus(index);
+    const weights = devices.map(
+      (_, i) =>
+        ease((progress - stops[i] + 0.036) / 0.072) *
+        (1 - ease((progress - stops[i + 1] + 0.036) / 0.072)),
+    );
+
+    devices.forEach((el, i) => {
+      const s = i - 1,
+        w = weights[i],
+        amount = weights.reduce((a, b) => a + b, 0);
+      const stack = 1 - spread,
+        pos = s * (stack * 47 + spread * 109);
+
+      const scale =
+        1 -
+        stack * (0.05 + 0.095 * Math.abs(s)) +
+        0.045 * w -
+        (amount - w) * 0.045;
+
+      el.style.transform =
+        "translate(-50%,-50%) translate(" +
+        pos +
+        "%," +
+        stack * (Math.abs(s) * 7 - 2) +
+        "%) rotate(" +
+        s * settings.tilt * stack +
+        "deg) scale(" +
+        scale +
+        ")";
+      el.style.opacity = 1 - (amount - w) * (1 - settings.fade);
+      el.style.zIndex = i === active ? "5" : i === 1 ? "3" : "1";
+    });
+  }
+  // Use the centre of the visible screen, with a small dead zone at the midpoint.
+  function mobileView() {
+    const boxes = devices.map((d) => d.getBoundingClientRect());
+    const distance = boxes.map((b) =>
+      Math.abs(b.left + b.width / 2 - innerWidth / 2),
+    );
+    let next = distance.indexOf(Math.min(...distance));
+    if (active >= 0 && distance[active] < distance[next] + 18) next = active;
+    const box = boxes[next];
+    const visible = Math.min(innerHeight, box.bottom) - Math.max(0, box.top);
+    const wasVisible = inView;
+    inView = visible > Math.min(innerHeight, box.height) * 0.35;
+    if (next !== active) focus(next);
+    else if (wasVisible !== inView) sync();
+  }
+  let switchTimer;
+  signal.addEventListener("abort", () => clearTimeout(switchTimer), {
+    once: true,
+  });
+  buttons.forEach((button, i) =>
+    button.addEventListener(
+      "click",
+      () => {
+        paused = false;
+        if (mobile.matches) {
+          const behavior = reduce ? "instant" : "smooth";
+
+          const next = i === active && !reduce ? (i + 1) % devices.length : i;
+          if (next === active) focus(i);
+          strip.scrollTo({
+            left:
+              devices[next].offsetLeft +
+              (devices[next].offsetWidth - strip.clientWidth) / 2,
+            behavior,
+          });
+
+          return;
+        }
+        const target = (stops[i] + stops[i + 1]) / 2;
+        const distance =
+          reel.offsetHeight - reel.querySelector(".pin").offsetHeight;
+        // Keep the native scroll position in sync without playing intermediate scenes.
+        reel.classList.add("switching");
+        clearTimeout(switchTimer);
+        switchTimer = setTimeout(() => reel.classList.remove("switching"), 360);
+        window.scrollTo({
+          top:
+            window.scrollY +
+            reel.getBoundingClientRect().top +
+            distance * target,
+          behavior: "instant",
+        });
+        if (active === i) focus(i);
+        paint(target);
+      },
+      { signal },
+    ),
+  );
+  function scrollView() {
+    if (mobile.matches) {
+      mobileView();
+      return;
+    }
+    if (!inView) {
+      inView = true;
+      sync();
+    }
+    const distance =
+      reel.offsetHeight - reel.querySelector(".pin").offsetHeight;
+    paint(-reel.getBoundingClientRect().top / Math.max(1, distance));
+  }
+  strip.addEventListener(
+    "scroll",
+    () => {
+      if (mobile.matches) mobileView();
+    },
+    { passive: true, signal },
+  );
+  window.addEventListener("scroll", scrollView, { passive: true, signal });
+  window.addEventListener("resize", scrollView, { signal });
+  document.addEventListener("visibilitychange", sync, { signal });
+  scrollView();
+
+  const observer = new ResizeObserver(scrollView);
+  observer.observe(reel);
+  signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+}
