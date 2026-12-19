@@ -1,13 +1,13 @@
 :host {
   display: block;
+  width: 100%;
+}
+#darmi-reel {
+  /* Keep the full-width offset inside the shadow root, away from page margin resets. */
   width: 100vw;
   margin-inline: calc(50% - 50vw);
-}
-#darmi-reel {
   background: hsl(40 43% 93%);
   color: #27241f;
-}
-#darmi-reel {
   height: 365svh;
   --fg: #251d16;
   --muted: #8a8178;
@@ -23,6 +23,7 @@
   top: 0;
   height: 100svh;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   overflow: clip;
 }
